@@ -47,13 +47,19 @@ int grid_cuda(double * grid, double * tempGrid) {
     cudaMemcpy(d_tempGrid, tempGrid, size, cudaMemcpyHostToDevice);
 
     dim3 blockSize(THREAD_X, THREAD_Y); // Keep it Square!
-    dim3 numBlocks() // FILL IN CODE
+
+    // number of blocks = ceil(total threads needed / threads per block)
+    int blocksRequiredX = (WIDTH + THREAD_X - 1) / THREAD_X;
+    int blocksRequiredY = (HEIGHT + THREAD_Y - 1) / THREAD_Y;
+    dim3 numBlocks(blocksRequiredX, blocksRequiredY);
     
     int total_blocks = numBlocks.x * numBlocks.y;
     printf("NumBlocks: %d\n", total_blocks);
     
     // Allocate memory for block-wise maximum differences
-    cudaMalloc(&d_blockMaxDiff, ...
+    // signature: cudaError_t cudaMalloc(void **devPtr, size_t size)
+    size_t diffSize = total_blocks * sizeof(double);
+    cudaMalloc(&d_blockMaxDiff, diffSize);
 
     double * hostBlockMaxDiff = ...
     double hostMaxDiff;
