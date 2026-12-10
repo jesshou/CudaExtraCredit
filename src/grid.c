@@ -4,8 +4,8 @@
 #include <time.h>
 #include <omp.h>
 
-//#define WIDTH 2500
-#define WIDTH 2048
+#define WIDTH 2500
+//#define WIDTH 2048
 #define HEIGHT (WIDTH)
 #define CONVERGENCE_THRESHOLD 0.05
 

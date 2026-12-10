@@ -21,38 +21,57 @@ __device__ double calc_new_value(double current, double north, double south, dou
     return 0.20 * (current + north + south + east + west);
 }
 
-// helper function for indexing kernel
-__device__ int index(int i, int j, int width) {
-    return i * width + j;
-}
-
 __global__ void updateGridKernel(double *grid, double *tempGrid, int width, int height, double *blockMaxDiff) {
-// referenced grid_kernel in grid.c
-    int iterations = 0;
-    int converged = 0;
-    while (converged == 0) {
-        double max_diff = 0;
-        for (int i = 1; i < HEIGHT-1; i++) {
-            for (int j = 1; j < WIDTH-1; j++) {
-                tempGrid[index(i, j, width)] = calc_new_value(grid[index(i, j, width)], 
-                                                            grid[index(i-1, j, width)], 
-                                                            grid[index(i+1, j, width)], 
-                                                            grid[index(i, j+1, width)], 
-                                                            grid[index(i, j-1, width)]);
-                double diff = fabs(tempGrid[index(i, j, width)] - grid[index(i, j, width)]);
-                if (diff > max_diff) max_diff = diff;
-            }
-        }
-        for (int i = 1; i < HEIGHT-1; i++) {
-            for (int j = 1; j < WIDTH-1; j++) {
-                grid[index(i, j, width)] = tempGrid[index(i, j, width)];
-            }
-        }
-        converged = (max_diff < CONVERGENCE_THRESHOLD);
-        iterations++;
-        //printf("Iteration %d\n", iterations);
+    double diff = 0.0;
+
+    // calculate the global thread coordinate
+    int x = blockIdx.x * blockDim.x + threadIdx.x;
+    int y = blockIdx.y * blockDim.y + threadIdx.y;
+
+    // check boundary condition
+    if (x > 0 && x < width - 1 && y > 0 && y < height - 1) {
+        // convert coordinates to 1D array
+        int index = y * width + x;
+
+        // calculate new value from old value
+        double newValue = calc_new_value(grid[index],
+                        grid[index - width],
+                        grid[index + width],
+                        grid[index + 1],
+                        grid[index - 1]);
+
+        tempGrid[index] = newValue;
+
+        // calculate difference
+        diff = fabs(newValue - grid[index]);
     }
-    return iterations;
+
+    // create shared memory
+    __shared__ double sharedDiff[TOTAL_THREADS];
+
+    // determine local thread coordinate
+    int local = threadIdx.y * blockDim.x + threadIdx.x;
+    
+    // update shared memory
+    sharedDiff[local] = diff;
+    __syncthreads();
+
+    // compare each block
+    for (int i = TOTAL_THREADS / 2; i > 0; i /= 2) {
+        if (local < i) {
+            if (sharedDiff[local + i] > sharedDiff[local]) {
+                sharedDiff[local] = sharedDiff[local + i];
+            }
+        }
+        __syncthreads();
+    }
+
+    // update maximum difference
+    if (local == 0) {
+        int blockId = blockIdx.y * gridDim.x + blockIdx.x;
+
+        blockMaxDiff[blockId] = sharedDiff[0];
+    }
 }
 
 void init_grid(double * grid, double * tempGrid) {
@@ -105,11 +124,12 @@ int grid_cuda(double * grid, double * tempGrid) {
 
         // Calculate the global maxDiff on the host side
         hostMaxDiff = 0.0;
-        for (int i = 0; i < ...
+        for (int i = 0; i < total_blocks; i++) {
             if (hostBlockMaxDiff[i] > hostMaxDiff) {
                 hostMaxDiff = hostBlockMaxDiff[i];
             }
         }
+
         // Swap the pointers of d_grid and d_tempGrid for the next iteration
         double* swap = d_grid; d_grid = d_tempGrid; d_tempGrid = swap;
         iterations++;
