@@ -46,7 +46,7 @@ void jacobi_cuda(double *a, double *b, double *x)
     double *norm, *temp_x;
     size_t size = N * N * sizeof(double);
     size_t size_vector = N * sizeof(double);
-    norm = (double *)malloc(...
+    norm = (double *)malloc(size_vector);
 
     cudaError_t status = cudaMalloc(&d_a, size);
     if (status != cudaSuccess) {
@@ -59,7 +59,7 @@ void jacobi_cuda(double *a, double *b, double *x)
     cudaMalloc(&d_x, size_vector);
     cudaMalloc(&d_new_x, size_vector);
 
-    cudaMalloc(&d_norm, ...
+    cudaMalloc(&d_norm, size_vector);
 
     cudaMemcpy(d_a, a, size, cudaMemcpyHostToDevice);
     cudaMemcpy(d_b, b, size_vector, cudaMemcpyHostToDevice);
@@ -67,26 +67,31 @@ void jacobi_cuda(double *a, double *b, double *x)
 
     // DEFINE BLOCK SIZE & SHAPE, AND GRID SIZE
     // FILL IN!
+    // trying to make it one dimensional approach, allos me to conceptualize it better
+    dim3 dimBlock(TOTAL_THREADS, 1, 1);
+    int numBlocks = (N + TOTAL_THREADS - 1) / TOTAL_THREADS;
+    dim3 dimGrid(numBlocks, 1, 1);
+    int norm_len = N;
+
 
     printf("NumBlocks: %d\n", numBlocks);
 
     for (int iter = 0; iter < MAX_ITER; iter++) {
         jacobi_kernel<<<dimGrid, dimBlock>>>(d_a, d_b, d_x, d_new_x, d_norm, N);
 
-        cudaMemcpy(norm, d_norm, ...
+        cudaMemcpy(norm, d_norm, size_vector, cudaMemcpyDeviceToHost);
         double sum = 0.0;
         for (int i = 0; i < norm_len; i++) {
             sum += norm[i];
         }
         double margin = sqrt(sum);
-        if (margin < EPSILON) {
-            printf("Converged after %d iterations.\n", iter);
-            break;
-        }
-
         temp_x = d_x;
         d_x = d_new_x;
         d_new_x = temp_x;
+        if (margin < EPSILON) {
+            printf("Converged after %d iterations.\n", iter + 1);
+            break;
+        }
     }
 
     cudaMemcpy(x, d_x, size_vector, cudaMemcpyDeviceToHost);
