@@ -17,6 +17,20 @@
 
 #include "util.h"
 
+// A. What is your parallelization strategy?
+// I used two arrays, one to store the old values and another to store the new values to be updated. 
+// This is the best way because it keeps the old and new values separate so that new values aren’t being 
+// calculated by values in the same iteration. All cells can then be computed in parallel without race conditions.
+
+// B. Are there data races?
+// There could be a race condition if only one array was used. That is why we 
+// have two arrays, grid (which threads read from) and tempGrid (which threads write to). See Line 50
+// 
+// Additionally, recomputing the max difference for convergence would race if every thread updated one global variable. 
+// Thus, each block writes its own local max, waits for synchronization, and then the host takes the final 
+// max out of all the blocks. See Line 64
+
+
 __device__ double calc_new_value(double current, double north, double south, double east, double west) {
     return 0.20 * (current + north + south + east + west);
 }
@@ -33,6 +47,7 @@ __global__ void updateGridKernel(double *grid, double *tempGrid, int width, int 
         // convert coordinates to 1D array
         int index = y * width + x;
 
+        // Addresses first race condition
         // calculate new value from old value
         double newValue = calc_new_value(grid[index],
                         grid[index - width],
@@ -46,6 +61,7 @@ __global__ void updateGridKernel(double *grid, double *tempGrid, int width, int 
         diff = fabs(newValue - grid[index]);
     }
 
+    // Addresses second race condition
     // create shared memory
     __shared__ double sharedDiff[TOTAL_THREADS];
 
