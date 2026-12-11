@@ -8,8 +8,8 @@
 #define MAX_ITER 100
 #define EPSILON 1e-10
 
-#ifndef THREADS // Theads per dimension
-    #define THREADS 32 // Max THREAD_X is 32 since we have a maximum of 1024 threads total
+#ifndef THREADS    // Theads per dimension
+#define THREADS 32 // Max THREAD_X is 32 since we have a maximum of 1024 threads total
 #endif
 #define THREAD_X (THREADS)
 #define THREAD_Y (THREAD_X)
@@ -18,11 +18,27 @@
 #include "util.h"
 
 // CUDA kernel for the Jacobi iteration
-__global__ void jacobi_kernel(double *a, double *b, double *x, double *new_x, double *norm, int n) {
-// FILL IN
+__global__ void jacobi_kernel(double *a, double *b, double *x, double *new_x, double *norm, int n)
+{
+    // trying to identify the thread by a single coordinate for the 2 dimensional array
+    int threadIndex = blockDim.x * blockIdx.x + threadIdx.x;
+    // the threads are zero indexed, so i gotta mke sure that they are valid
+    if (threadIndex >= n) {
+        return;
+    }
+    double jacobianSum = b[threadIndex];
+    for (int j = 0; j < n; j++)
+    {
+        if (j != threadIndex)
+        {
+                jacobianSum -= a[threadIndex * n + j] * x[j];
+        }
+    }
+    new_x[threadIndex] = jacobianSum / (a[threadIndex * n + threadIndex]);
 }
 
-void jacobi_cuda(double *a, double *b, double *x) {
+void jacobi_cuda(double *a, double *b, double *x)
+{
     double *d_a, *d_b, *d_x, *d_new_x, *d_norm;
     double *norm, *temp_x;
     size_t size = N * N * sizeof(double);
@@ -52,7 +68,6 @@ void jacobi_cuda(double *a, double *b, double *x) {
     printf("NumBlocks: %d\n", numBlocks);
 
     for (int iter = 0; iter < MAX_ITER; iter++) {
-
         jacobi_kernel<<<dimGrid, dimBlock>>>(d_a, d_b, d_x, d_new_x, d_norm, N);
 
         cudaMemcpy(norm, d_norm, ...
@@ -80,18 +95,21 @@ void jacobi_cuda(double *a, double *b, double *x) {
     cudaFree(d_norm);
 }
 
-int main() {
+int main()
+{
     double *a, *b, *x;
 
     // Allocate memory on the host
     a = (double *)malloc(N * N * sizeof(double));
     b = (double *)malloc(N * sizeof(double));
     x = (double *)malloc(N * sizeof(double));
-   // Initialize matrix 'a' to make it diagonally dominant
-    for (int i = 0; i < N; i++) {
+    // Initialize matrix 'a' to make it diagonally dominant
+    for (int i = 0; i < N; i++)
+    {
         b[i] = i;
         x[i] = 0.0;
-        for (int j = 0; j < N; j++) {
+        for (int j = 0; j < N; j++)
+        {
             if (i == j)
                 a[i * N + j] = 1.0 + N; // Make diagonal elements significantly larger
             else
