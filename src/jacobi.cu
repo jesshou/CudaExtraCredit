@@ -35,6 +35,9 @@ __global__ void jacobi_kernel(double *a, double *b, double *x, double *new_x, do
         }
     }
     new_x[threadIndex] = jacobianSum / (a[threadIndex * n + threadIndex]);
+    //find the difference between the old and new
+    double difference = x[threadIndex] - new_x[threadIndex];
+    norm[threadIndex] = difference * difference;
 }
 
 void jacobi_cuda(double *a, double *b, double *x)
