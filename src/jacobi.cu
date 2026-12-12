@@ -16,7 +16,7 @@
 #define TOTAL_THREADS (THREAD_X * THREAD_Y)
 // this atomic version define is to allow for Q6 experiement with GPU atomic summation
 //comment this out to use original CPU summation approach
-#define ATOMIC_VERSION
+//#define ATOMIC_VERSION
 
 #include "util.h"
 
