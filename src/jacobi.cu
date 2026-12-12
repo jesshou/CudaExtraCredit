@@ -29,6 +29,7 @@ __global__ void jacobi_kernel(double *a, double *b, double *x, double *new_x, do
     if (threadIndex >= n) {
         return;
     }
+    // each thread has its own instance of the jacobian sum which prevents a data race from happening and removes the need for synchronization
     double jacobianSum = b[threadIndex];
     // Column calculations can happen sequentially with one thread assigned to each row. 
     // A different approach could be assigning more than one thread per row, but we would have to combine their
@@ -36,19 +37,24 @@ __global__ void jacobi_kernel(double *a, double *b, double *x, double *new_x, do
     for (int j = 0; j < n; j++)
     {
         if (j != threadIndex)
-        {
+        {       
+                // this jacobian sum uses the old x[j] array to make sure that values from the previous iteration are used, not form the current iteration
+                // this use of two arrays helps prevent a data race by preventing overwriting values that another thread might have to read
+                // Avoids conflicting updates to a shared sum value by having individual values for each thread.
                 jacobianSum -= a[threadIndex * n + j] * x[j];
         }
     }
+    //each thread writes to a unique index and this should prevent conflicting writes
     new_x[threadIndex] = jacobianSum / (a[threadIndex * n + threadIndex]);
     //find the difference between the old and new
     double difference = x[threadIndex] - new_x[threadIndex];
+    // data race is prevented here by having each thread write to a unique index in the norm array
     norm[threadIndex] = difference * difference;
 }
 
 // Based on N being 40,000, we have 40,000 row calculations with 256 threads per block 
 //each row caclulation is independent within an iteration allowing for all 40k to be cacluated concurrently
-// 157 blocks are needed for the 256 threads in each block to total to the >= 40,000 calculations
+// 157 blocks are needed for the 256 threads (this is for the THREADS = 16 experiment) in each block to total to the >= 40,000 calculations
 void jacobi_cuda(double *a, double *b, double *x)
 {
     double *d_a, *d_b, *d_x, *d_new_x, *d_norm;
@@ -75,7 +81,6 @@ void jacobi_cuda(double *a, double *b, double *x)
     cudaMemcpy(d_x, x, size_vector, cudaMemcpyHostToDevice);
 
     // DEFINE BLOCK SIZE & SHAPE, AND GRID SIZE
-    // FILL IN!
     // trying to make it one dimensional approach, allos me to conceptualize it better
     // With each of the rows parallelized, only one dimension is needed for each thread. 
     // Using 1d blocks makes the thread and row mapping much simpler. 
@@ -93,12 +98,14 @@ void jacobi_cuda(double *a, double *b, double *x)
 
         // making sure the current kernel completed before convergence calc
         cudaMemcpy(norm, d_norm, size_vector, cudaMemcpyDeviceToHost);
+        //summing the norms sequentially on the cpu to avoid simultaneous updates to one shared sum
         double sum = 0.0;
         for (int i = 0; i < norm_len; i++) {
             sum += norm[i];
         }
         double margin = sqrt(sum);
         // swap the pointers so that the new result can be input for the folllowing iteration
+        //swapping the pointers here prevents unnecessary copying which would slow the program down
         temp_x = d_x;
         d_x = d_new_x;
         d_new_x = temp_x;
