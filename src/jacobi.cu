@@ -18,15 +18,21 @@
 #include "util.h"
 
 // CUDA kernel for the Jacobi iteration
+// We used one d thread blocks and a single GPU thread in each of the matrix rows
 __global__ void jacobi_kernel(double *a, double *b, double *x, double *new_x, double *norm, int n)
 {
-    // trying to identify the thread by a single coordinate for the 2 dimensional array
+    // calculating threadIndex, which should tell us which row in the matrix it is
     int threadIndex = blockDim.x * blockIdx.x + threadIdx.x;
     // the threads are zero indexed, so i gotta mke sure that they are valid
+    // with 256*157 (this is for the THREADS = 16 experiment) being 40,192 launched threads, there are 192 excess threads that are checked here
+    // Should prevent excess threads form accessing memory outside of the arrays
     if (threadIndex >= n) {
         return;
     }
     double jacobianSum = b[threadIndex];
+    // Column calculations can happen sequentially with one thread assigned to each row. 
+    // A different approach could be assigning more than one thread per row, but we would have to combine their
+    // individual results a different way. This would cause more demand for snychronization and coordination with the calculations.
     for (int j = 0; j < n; j++)
     {
         if (j != threadIndex)
@@ -40,6 +46,9 @@ __global__ void jacobi_kernel(double *a, double *b, double *x, double *new_x, do
     norm[threadIndex] = difference * difference;
 }
 
+// Based on N being 40,000, we have 40,000 row calculations with 256 threads per block 
+//each row caclulation is independent within an iteration allowing for all 40k to be cacluated concurrently
+// 157 blocks are needed for the 256 threads in each block to total to the >= 40,000 calculations
 void jacobi_cuda(double *a, double *b, double *x)
 {
     double *d_a, *d_b, *d_x, *d_new_x, *d_norm;
@@ -68,6 +77,8 @@ void jacobi_cuda(double *a, double *b, double *x)
     // DEFINE BLOCK SIZE & SHAPE, AND GRID SIZE
     // FILL IN!
     // trying to make it one dimensional approach, allos me to conceptualize it better
+    // With each of the rows parallelized, only one dimension is needed for each thread. 
+    // Using 1d blocks makes the thread and row mapping much simpler. 
     dim3 dimBlock(TOTAL_THREADS, 1, 1);
     int numBlocks = (N + TOTAL_THREADS - 1) / TOTAL_THREADS;
     dim3 dimGrid(numBlocks, 1, 1);
@@ -76,15 +87,18 @@ void jacobi_cuda(double *a, double *b, double *x)
 
     printf("NumBlocks: %d\n", numBlocks);
 
+    // each of the iterations here are dependent on the previous ones, so we won't be able to parallelize this
     for (int iter = 0; iter < MAX_ITER; iter++) {
         jacobi_kernel<<<dimGrid, dimBlock>>>(d_a, d_b, d_x, d_new_x, d_norm, N);
 
+        // making sure the current kernel completed before convergence calc
         cudaMemcpy(norm, d_norm, size_vector, cudaMemcpyDeviceToHost);
         double sum = 0.0;
         for (int i = 0; i < norm_len; i++) {
             sum += norm[i];
         }
         double margin = sqrt(sum);
+        // swap the pointers so that the new result can be input for the folllowing iteration
         temp_x = d_x;
         d_x = d_new_x;
         d_new_x = temp_x;
